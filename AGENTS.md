@@ -19,6 +19,11 @@ the `--pipe` contract, the negative-control pattern, `--offline` and the GL-less
 compander and clamp for the idea of a serial recurrence the GPU computes and is held
 to; tinsel for `PassBuffer` and the trap list; graticule for the notes.
 
+Released at **v0.1.0** on 2026-09-24. **v0.1.1** adds six Arena-native presets (below)
+and the fixes under "Resolume's habits, found for v0.1.1" in the traps. On macOS
+Resolume has only driven it through its REST API (the presets); v0.1.1 on Windows:
+WINDOWS_PENDING.
+
 ---
 
 ## The one idea
@@ -79,9 +84,12 @@ reconstruction, r ← α r + (1 − α) y. Run it along every scan line, one sam
 | `source/Controls.{h,cpp}` | Every slider to its physical unit, with powers of two where the harness needs exactness. |
 | `source/Shaders.{h,cpp}` | Four shaders: vertex, sample, coder, display. **The coder pass is the plugin.** |
 | `source/StateBuffer.{h,cpp}` | A two-attachment RGBA32F framebuffer: seven state values a sample do not fit one texel. |
-| `source/Slope.{h,cpp}` | The plugin: parameters, buffers, the chunk schedule, the test hooks. |
+| `source/Slope.{h,cpp}` | The plugin: parameters, buffers, the chunk schedule, the test hooks. From v0.1.1 also `HostGLState` (a class in `Slope.cpp`, not a separate header), the repeat guard on the bit errors' seed and the buffers' grow-only capacity. |
+| `source/ArenaPresets.{h,cpp}` | The fleet kit's installer, vendored: Resolume's preset folder, once per process, only inside Arena or Avenue. |
+| `presets/arena.json` | The six Arena presets, written by hand (there is no Preset control to generate them from). |
+| `presets/arena/` | The preset XML, built by the kit from `arena.json`, committed, compiled in by `cmake/ArenaPresets.cmake` (`arena_presets_embed(slope_core … SL01)`). |
 | `source/PassBuffer.*` | tinsel's FFGLFBO with the leak fixed, for the sample buffer. |
-| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. |
+| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. Opened by InitGL, never the constructor; the folder is made with mkdir(2), never a shell. |
 | `tools/sltest/` | The offline harness: renders, measures, benchmarks, pipes, dumps shaders. |
 | `tools/check-shaders.sh` | glslc on the dumped shaders; verify.sh and CI both call it. |
 | `tools/sweep.py` | No control is silently dead. |
@@ -98,7 +106,12 @@ Per frame:
    chunk's first sample − 1 from the pair the previous draw wrote and re-runs the
    recurrence up to its own sample.
 3. **display** — the host's framebuffer: the decoded signal back to pixels, or the
-   bitstream, and the mix.
+   bitstream, with the colour held to 0..alpha (from v0.1.1), and the mix.
+
+From v0.1.1 the sample buffer and both state pairs (five RGBA32F textures) are
+allocated to a capacity that only grows while it is in use, and every pass reads and writes by explicit texel within it; the sample pass
+sets its viewport to the part in use (`ResizeViewPort` would cover the whole
+capacity). The whole frame runs under a `HostGLState` (the traps).
 
 ### How a serial recurrence runs on a GPU with no image stores
 
@@ -158,7 +171,9 @@ the exact checks have a tolerance of zero.
 the display's `clamp()` truncated it, and the last step of the run read as half its
 law value — 99 tolerances out, on a correct plugin. The ramp now tops at 0.88, the
 trade-off edge at 0.8, and `--adapt` and `--tradeoff` report a reading on the floor
-or ceiling as a failure of its own (clamp's `clipped()` trap, met again).
+or ceiling as a failure of its own (clamp's `clipped()` trap, met again). From v0.1.1
+the display clamps colour to 0..alpha (below), which on the opaque pictures these
+checks use is the same 0..1.
 
 ### The run detector fires a sample before the counted run's J-th bit
 
@@ -185,10 +200,88 @@ The FFGL name field a host shows is sixteen, and the SDK hides the cut. It is
 harness's closed-stdout exit was right all along (stderr said "stdout closed at
 frame 1") and a hand check in zsh said nothing. `verify.sh` is bash.
 
+### Resolume's habits, found for v0.1.1
+
+Each was a real defect, and each has a check in verify.sh's "host" step (or its pipe
+step) that fails on v0.1.0's code; the old figures are in *What is actually verified*.
+None has a `Perturb` bit, so `--negative` still runs nine.
+
+**A frame counter stepped per draw splits preview from output.** Resolume draws each
+instant two or more times (preview, output, thumbnails) at one SetTime. v0.1.0 seeded
+the bit errors from `frameIndex++` on every draw, so each view of one frame showed its
+own streaks: `--repeats` found 879,071 values differing drawn twice and 879,639 drawn
+three times at 320×180. **The counter now moves once per instant.**
+`SetTimeSupported(true)`, and in `ProcessOpenGL` a draw whose host time moved by ≥ 0
+and under `kRepeatSeconds` (0.0005) reuses the last seed, for up to `kMaxRepeats` (8)
+in a row; more is a stopped clock and every draw counts again, so the errors never
+freeze; a step backwards (a clip restarted) is a new frame. Time is compared raw in
+double, in whatever unit the host sends: in Resolume's milliseconds the window is half
+a microsecond and a repeat is exactly 0, so no unit vote is needed and none is done.
+No SetTime at all, and every draw is a frame, as in v0.1.0. The clock decides nothing
+else.
+
+**The coder codes premultiplied colour, and can hunt above 0 in a hole.** Resolume
+hands an effect premultiplied alpha and composites its output the same way. A key's
+hole is black signal to the coder: the idle pattern hunts one step around black there,
+a ramp smears the key's edge into it and a streak runs across it, and v0.1.0 sent that
+colour out at the input's alpha, so the host added it as light over the layer below.
+`--alpha` on v0.1.0: colour over alpha by 0.51 at the defaults, 0.83 with errors and
+1.0 in Show Bits, 7 of 7 settings failing. **The display must hold the coded colour to
+0..alpha** (atrac's choice), Show Bits included. An opaque pixel is the decoder's
+output untouched, so opaque pictures are byte-identical to v0.1.0 and no physics check
+moved. The demo runs the same display shader.
+
+**Interleaved `Scoped*` bindings over five units leave units 1-3 bound.** Every
+`ffglex::Scoped*` clears to 0 on exit rather than restoring, and interleaved
+activation and binding scopes are only right for two units: the display binds five,
+so its exits unbound unit 0 four times and left the state buffers bound on units 1 to
+3. The program, the vertex array, the array buffer and the active unit came back as 0
+whatever the host had; the display left the host's READ framebuffer replaced by its
+draw one; an allocating frame left the clear colour at transparent black. The other
+way, a host's blend mixed every value of the coder's state with what the buffer held,
+and in RGB its scissor cut off the state rows above the picture's height. `--glstate`
+on v0.1.0: 8 to 10 of 26 items changed a frame, 208,742 of 230,400 values off under a
+busy host, GL error 0x0502 left behind. **`HostGLState`, a class in `Slope.cpp`, wraps
+InitGL, ProcessOpenGL and DeInitGL**: it saves the draw and read framebuffers, the
+viewport, program, VAO, array buffer, pack and unpack buffers, the active unit, the 2D
+textures on units 0-4 and the clear colour; turns blend, scissor, depth and cull off
+while drawing; and puts all of it back on every return, the early failures included.
+
+**A host's bound pixel-unpack buffer makes every allocation fail.** With one bound, an
+allocation's null data pointer is an offset into the host's buffer, so the buffers
+never existed and v0.1.0 returned FF_FAIL. `HostGLState` unbinds the pack and unpack
+buffers for the duration and rebinds them after. `--glstate` runs its picture half
+twice, with and without them bound.
+
+**The constructor ran a shell.** v0.1.0 opened the log from the constructor, and
+making its folder was `std::system( "mkdir -p '…'" )`: `--construct` measured 4,479 µs
+for the slowest of twenty constructions, the folder made at construction, and nothing
+logged at all under a folder with a quote in its name (a $HOME with an apostrophe ends
+the shell's quoting). Arena 7.29 deinitialises one instance on another thread while it
+instantiates the next, and the SDK's prototype can be deleted mid-instantiateGL behind
+a slow constructor. **Never call `diag::init` from the constructor**: InitGL calls it,
+and the folder is made with mkdir(2), a component at a time. Now 27.9 µs. The one thing
+the constructor does that may touch the disk is `installBundled` (the presets), only
+inside Arena or Avenue, and its logger (`presetLog`) calls `diag::init` itself so the
+line is not lost. `--construct` must run on its own: the log opens once per process,
+so a `Slope` built earlier in the same run would already have paid for it.
+
+**Every Pixels/Sample, Channels or Scan change reallocated.** The five RGBA32F textures
+come to about 430 MB at 1080p in RGB at one pixel a sample, and reallocating them cost
+about 4 ms a change there and 19 ms at 4K, so a swept Pixels/Sample stuttered;
+`--realloc` counted 13 allocations over 13 changes. **The capacity now only grows while
+it is in use** (the shape of the code, above), and a capacity the need has stayed under
+a quarter of for `kRefitDraws` (300) draws is refitted, once: 5 allocations over the 13
+changes, only where the need grew, and every picture byte-identical to a fresh
+instance's. The policy is ported to `demo/plugin.js`. `Diag.h`'s figure for what the
+log reports was wrong too: at 4K in RGB at one pixel a sample the five come to about
+1.7 GB (each state pair is two textures of samples × lines × 3 coders), not 530 MB.
+
 ### Inherited from the fleet, and all still true here
 
-`ScopedFBOBinding` does not restore the viewport (the host's is captured first and
-restored before the display, with the host's FBO bound explicitly); every
+`ScopedFBOBinding` does not restore the viewport (from v0.1.1 `HostGLState` captures
+the host's first, and it is restored before the display, with the host's FBO bound
+explicitly); every
 `ffglex::Scoped*` clears to 0 on exit, so every `Ensure()` happens before anything
 binds a texture, and the coder loop uses raw binds it clears itself;
 `FFGLFBO::Release()` leaks the colour texture (`PassBuffer::Destroy()` deletes it
@@ -198,14 +291,16 @@ count; the core is an **OBJECT** library; `SetTextParameter` must return `FF_SUC
 for the About block; `FFGLShader::Set` has no unsigned overload (`glUniform1ui` for
 the hash seed and threshold); `nm | grep -q` fails under pipefail when grep
 succeeds; a closed stdout must be a failed write, so `--pipe` ignores SIGPIPE.
-Resolume's clock overflowing a float does not arise: the plugin has no clock.
+Resolume's clock overflowing a float does not arise: from v0.1.1 the plugin reads the
+clock, but keeps it in double, only ever subtracts two raw times, and nothing from it
+reaches a shader.
 
 ---
 
 ## Would this hold on another rasteriser, at another raster?
 
 One line per check. Every tolerance is derived, not fitted; every check ran at
-320×180 and 1280×720 in `verify.sh`.
+320×180 and 1280×720 in `verify.sh` (`--construct`, which has no raster, once).
 
 What makes them rasteriser-proof by construction: **every coordinate is an integer
 computed in integers** (`gl_FragCoord`, never an interpolated uv); **every read is
@@ -245,6 +340,12 @@ against errors that mostly cancel), which shows as the measured worst sitting at
 | `--vertical` | every value of the transposed render against the transposed horizontal one | **0**: the same instructions on the same numbers, only addressing differs | none |
 | `--errors` | flipped bits against the reference's transmitted ones; the two frames' flip masks | 4σ of Binomial(n, p) and of 2np(1 − p) | σ shrinks with n: ±165 at 320×180, ±662 at 720p |
 | `--laws` | every control law at 21 points; the dyadic promises | 1e-12 relative; exact | none (no GL) |
+| `--repeats` (v0.1.1) | six frames of a still noise picture, RGB at one pixel a sample, errors 1e-2, each drawn 2× and 3× at one SetTime, in seconds from 0 and in ms from 88,113,550; then a stopped clock and a step back | **byte for byte** against the frames drawn once, and consecutive frames must differ; on a stopped clock draws 2-9 repeat the first and draws 10-12 each meet fresh errors; a step back is a new frame | none: host time, not pixels |
+| `--alpha` (v0.1.1) | a keyed line (transparent, opaque, transparent, half coverage) in seven settings, against the same premultiplied colour over black at alpha 1, which the coder sees identically | a hole exactly 0 in all four channels; no colour above its alpha; alpha the input's, exactly; an opaque pixel the over-black run's, to the bit; at Mix 1 a soft pixel the over-black colour held to its coverage | the quarters scale with the raster |
+| `--realloc` (v0.1.1) | thirteen changes of Pixels/Sample, Channels and Scan in one session, one run past the refit (302 draws) | allocations counted exactly: none where the need fits, one where it grows, one refit; every picture byte-identical to a fresh instance's at the same setting (no bit errors, so no seed is involved) | the sizes scale with the raster |
+| `--construct` (v0.1.1) | the slowest of twenty constructions; the log folder; InitGL's first line under a folder named `it's a log` (`SLOPE_LOG_DIR`) | under 1 ms (a parameter table takes µs, spawning any process takes ms on any machine); the folder half exact | none; must be the process's first `Slope` |
+| `--glstate` (v0.1.1) | a dirtied host state, 26 items, read back after InitGL, six frames (the allocating first, two that grow, a smaller input) and DeInitGL; four frames of the card under it against a clean context, at the defaults with errors and in RGB at one pixel a sample, with and without pixel buffers bound | **exact**: every item as handed over, no GL error, 0 values different | the picture at the raster given; the state is API, not raster |
+| pipe `--repeat 3` (v0.1.1, verify.sh) | six frames of noise at 64×36, Bit Errors 0.5, drawn three times at one SetTime against once, in seconds and `--ms` | `cmp`: identical | none |
 
 Deliberately NOT relied on: round-to-nearest anywhere in a bounded setting;
 `mix(a, b, 1) == b` (the display returns early at Mix 1); any GPU transcendental;
@@ -315,8 +416,11 @@ after.
   none at 1; the default 0.75 is 1.83 samples, enough to take the period-2 hunt down
   without smearing an edge further than the coder already has.
 - **Bit Errors**: 0 at 0, else 10^(−5 + 4v); seeded from a frame counter, not the
-  host clock, because a channel meets fresh noise every frame and a counter is the
-  same in the harness as in a host. `SetTimeSupported(false)`.
+  host's time, because a channel meets fresh noise every frame and a counter is the
+  same in the harness as in a host. v0.1.0 had `SetTimeSupported(false)`; from v0.1.1
+  it is `true`, and the clock is read only to move the counter once per instant (the
+  repeat guard, in the traps), compared raw and never given a unit. `kRepeatSeconds`
+  (0.0005) and `kMaxRepeats` (8) are the fleet's numbers.
 - **Show Bits shows the RECEIVED bitstream**, so errors are visible in it.
 - **Luma mode carries the input's colour difference through** (out = in + (y − luma)),
   rather than going monochrome.
@@ -326,10 +430,23 @@ after.
 - **kChunk = 32**, measured: at the defaults 0.60 / 1.21 / 2.89 ms (720p / 1080p /
   4K) against 0.81 / 1.22 / 3.06 at 16 and 0.75 / 1.47 / 3.35 at 64; on RGB at one
   pixel a sample 1.41 / 2.73 / 7.84 against 1.66 / 3.22 / 10.5 and 1.68 / 3.25 / 9.67.
-- **No resize check.** Nothing carries across frames but the frame counter; a resize
-  reallocates buffers that are rewritten from the start every frame.
+- **No resize check.** Nothing carries across frames but the frame counter, and the
+  buffers are rewritten from the start every frame. Up to v0.1.0 a resize, like any
+  change of Pixels/Sample, Channels or Scan, reallocated them; from v0.1.1 one
+  reallocates only when the need outgrows the capacity, or at a refit.
+- **The capacity is refitted after `kRefitDraws` (300) draws** needing a quarter of it
+  or less: long enough that a control swept back and forth reallocates once, short
+  enough that a big setting tried and left gives its memory back.
+- **The coded colour is held to 0..alpha**, atrac's choice, rather than coding
+  straight colour or keying the coder off in a hole: the coder still sees the clip
+  over black, as v0.1.0 did, so opaque pictures and every physics check are unchanged.
 - **No offline negative control for `--laws`**; it says so.
-- **`--fps` is accepted and does nothing**, so the fleet's video renderer can pass it.
+- **`--fps N` sets the host clock** `--pipe` and `--out` send (frame i at
+  SetTime(i / N), default 60), with `--ms` for Resolume's milliseconds and
+  `--repeat N` for its repeated draws. Up to v0.1.0 it was accepted and did nothing,
+  so the fleet's video renderer could pass it.
+- **The Arena presets keep Mix and Opacity** and set every other control, Run Length
+  "3 bits" in all six (see *Arena-native presets*).
 - **`--fail-render-at N`** is a harness-only hook so `verify.sh` can prove `--pipe`
   exits 1 on a failed render.
 - **About and attributions are generated** (`StoatworksAbout.h` by
@@ -395,18 +512,55 @@ build, at 320×180 and 1280×720.
   The cost is the draw calls: N/32 of them a frame along the scan (120 at 4K
   horizontally), each cheap. A vertical scan of 4K is 68.
 
+### Added for v0.1.1 (2026-11-29, same machine)
+
+`tools/verify.sh` green against a fresh universal build, the oxbow step included: 50
+passes against v0.1.0's 38, the new "host" step's nine, two new pipe lines and the
+"Arena presets" step. Each "was" below is v0.1.0's code under the new check.
+
+- **Repeats.** Drawn 2× / 3× against once: 879,071 / 879,639 values differed at
+  320×180 and 15.9 M at 720p; now 0 / 0. On a stopped clock 0 of 8 repeats matched
+  the first draw; now 8 of 8, and from the tenth every draw meets fresh errors.
+- **Pipe.** `--repeat 3` against 1 with bit errors: 976 bytes differed; now
+  identical, in seconds and in `--ms`.
+- **Alpha.** Hole colour over alpha by 0.51 (defaults), 0.83 (errors) and 1.0 (Show
+  Bits), 7 of 7 settings failing; now 0, 7 of 7 ok. Opaque pictures are
+  byte-identical to v0.1.0.
+- **Realloc.** 13 allocations over 13 changes; now 5, only where the need grew, and 0
+  of 13 pictures differ from a fresh instance's.
+- **Construct.** 4,479 µs, the log folder made by the constructor, and nothing logged
+  under a quoted folder; now 27.9 µs, no folder until InitGL, and the log written.
+- **GL state.** 8 to 10 of 26 items changed a frame, 208,742 of 230,400 values off,
+  FF_FAIL with pixel buffers bound, GL error 0x0502 left behind; now 0 of 26, no
+  error, the picture a clean context's.
+- **Bench.** RGB with Pixels/Sample toggled 1↔2 every frame (the fourth column):
+  3.0 / 6.6 / 25.3 ms at 720p / 1080p / 4K; now 1.13 / 2.21 / 6.35 ms. The
+  steady-state cost is unchanged.
+- **Every v0.1.0 check** above still passes at both rasters; they all run on opaque
+  pictures, which the alpha hold leaves untouched.
+- **Arena presets.** verify.sh's "Arena presets" step: the compiled-in XML is what
+  `presets/arena.json` says.
+- **In Arena 7.29 on macOS**, through its REST API: the plugin loaded, all six presets
+  are listed and each recalls exactly (`arena_presets.py check`), and each was drawn
+  there as a still on a test picture (`arena_presets.py shots`). None was checked
+  moving.
+
 ### Assumed, or not done
 
-- ☠️ **Never loaded into Resolume on macOS.** Everything there was compiled,
-  rendered and measured offline against the real plugin class in a headless CGL
-  context, plus an `oxbow` load. On Windows a CI build passed the fleet's Arena
-  gate, 9 of 9, in Arena 7.27.1 on win-lab (llvmpipe, no GPU; README, Status).
+- ☠️ **In Resolume on macOS, only driven through REST.** v0.1.1's presets were
+  checked in Arena 7.29 (above); the repeat guard, the alpha hold, `HostGLState`, the
+  quiet constructor and the grow-only buffers are proven by the harness against what
+  Arena does, not watched in Arena. Everything else there was compiled, rendered and
+  measured offline against the real plugin class in a headless CGL context, plus an
+  `oxbow` load. On Windows v0.1.0's CI build passed the fleet's Arena gate, 9 of 9, in
+  Arena 7.27.1 on win-lab (llvmpipe, no GPU; README, Status). v0.1.1 on Windows:
+  WINDOWS_PENDING.
 - **The defaults are judged from three renders of the card**, not from a show. The
   left margin's climb from blanking is visible by design; whether an operator wants
   it is untested.
 - **Not verified at 4K**, only benchmarked there.
-- **No OpenFX port.** The browser demo's draw schedule and control laws are a hand
-  port nothing checks; see *The browser demo*.
+- **No OpenFX port**, for 0.1.0 or 0.1.1. The browser demo's draw schedule and
+  control laws are a hand port nothing checks; see *The browser demo*.
 - **Footage has only been seen through `--pipe`** (the release video's render over
   Resolume's demo clips), never in a host.
 - **Nothing has been through a show.**
@@ -462,16 +616,67 @@ What the page does differently, all of it said on the page:
   and the kit has no integer control.
 - The Max Step readout shows its law alone; the coder takes `max( StepMin, … )`
   as the plugin does.
-- The bit errors are seeded from the page's own per-render counter, as the
-  plugin's `frameIndex++` is. The harness hooks (`Perturb`, `Forced*`) are held
-  at 0 and -1.
+- The bit errors are seeded from the page's own per-render counter. From v0.1.1
+  the plugin's counter moves once per host instant (the repeat guard); the page
+  draws each frame once, so a per-render counter is the same thing there and the
+  guard is not ported. The harness hooks (`Perturb`, `Forced*`) are held at 0 and
+  -1.
 - The About block is absent, as on every page in the suite. No audio caveat:
   Slope has no audio path.
+- **v0.1.1's grow-only capacity is ported** (`K_REFIT_DRAWS`, `cap`), with the
+  sample pass's own viewport. The alpha hold is in the display shader, so
+  `check_shaders.py` covers it. `HostGLState` is not ported (the page owns its
+  context), nor are the Arena presets (they are Resolume's menu, not a control).
 
 Decided without asking, for the page: colour bars lead the clip list because hard
-edges are the effect; the presets are the page's own (the plugin ships none),
+edges are the effect; the presets are the page's own (the plugin has no Preset
+control; its six Arena presets live in Resolume's menu),
 expressed entirely in its parameters; and a line under the canvas reports the
 geometry the port chose (samples per line, lines × coders, coder draws).
+
+---
+
+## Arena-native presets (v0.1.1)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`): Channel Noise (RGB,
+Bit Errors 0.5, 1 in 1,000), Bad Link (RGB, Bit Errors 0.75, 1 in 100, with Leak 0.2,
+1,024 samples, so streaks run far), Slope Overload (Luma, Step Size 0.25 with
+Adaptation Rate 0, a small fixed step, at 4 pixels a sample, no errors), Bare Staircase
+(RGB, Step Size 1, Max Step 0.667, 8 pixels a sample, Reconstruction 1: the raw
+stairs), Vertical Y+C (Vertical, Y+C, 3 pixels a sample, Adaptation Rate 0.75, Leak 0.6,
+Reconstruction 0.5, Bit Errors 0.25) and Bit View (Show Bits on, RGB, no errors). Every
+one sets all eleven controls but Mix, Run Length "3 bits" in all six. Ledger keyed
+`SL01`.
+
+- **There is no Preset control, so every preset is Arena-only and
+  `presets/arena.json` is written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(slope_core … SL01)`) compiles that in, so commit both: the
+  build needs nothing but CMake. verify.sh's "Arena presets" step runs the kit's
+  `build . --check` and fails if the XML is stale; it is skipped loudly when the kit
+  is missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Choices are written by option NAME** ("RGB", "Vertical", "3 bits"), looked up in
+  `presets/arena-schema.json`'s stored values, never by position.
+- **`keep` (no preset touches them):** Mix and Arena's Opacity. The About block is
+  text and buttons: never carried.
+- **Some values are inert, and are set anyway** so a recall is a whole state: Max
+  Step and Run Length do nothing at Adaptation Rate 0 (Slope Overload), Bit Errors 0
+  is none, and Reconstruction 1 is no filter (Bare Staircase).
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the
+  control list into `presets/arena-schema.json` (redo it when a control changes);
+  `check` and `shots` need Arena restarted on the new build, because it reads the
+  preset folder once, at startup.
+- **The install:** the constructor calls `installBundled` once per process, only
+  inside Arena or Avenue. It replaces only a preset it wrote and the user hasn't
+  edited, and never deletes one, so a renamed or dropped preset stays on users'
+  disks: keep the names stable. A missing `SW Slope` folder is installed afresh.
+  `STOATWORKS_ARENA_PRESETS=off` stops it. `source/ArenaPresets.{h,cpp}` and
+  `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`: fix the master,
+  never here.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills,
+  never watched moving.
 
 ---
 

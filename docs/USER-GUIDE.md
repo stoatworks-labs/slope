@@ -16,7 +16,7 @@ is drawn: it all falls out of the one rule.
 from Resolume: RGB, two pixels a sample, a 1/64 step adapting to 1/8, and one received bit in a
 thousand flipped. Every streak is one wrong bit, fading on the integrator's leak.*
 
-> **Before you rely on this:** it's released at **v0.1.0**, and it's still early days. I've
+> **Before you rely on this:** this is **v0.1.1**, and it's still early days. I've
 > measured the coder rather than taking it on trust, with a harness that drives the real plugin
 > class and reads each claim back out of the picture it made, at two rasters. A step edge of 8.5,
 > 13.5 and 27.5 steps climbs in exactly 9, 14 and 28 samples from the predicted sample, at whole-
@@ -27,12 +27,14 @@ thousand flipped. Every streak is one wrong bit, fading on the integrator's leak
 > a serial double-precision run of the same recurrence, with a tolerance of **zero** in the settings
 > where float arithmetic is exact, a vertical scan is the horizontal one transposed, bit for bit,
 > and nine faults put in on purpose are shown to make those checks fail. All 12 controls are shown
-> to change the picture. It's **never been loaded into Resolume on macOS**: the one host it's run
-> in there is the fleet's own test host, `oxbow`, for 120 frames.
-> On Windows, a build of this source loads, registers and renders in Resolume Arena 7.27.1 on
+> to change the picture. On macOS, Resolume has only driven v0.1.1 through Arena's REST API: it
+> loads in Arena 7.29, and its six presets are listed, each recalls exactly, and each was drawn
+> there as a still on a test picture, never watched moving. The fleet's own test host, `oxbow`,
+> has run it for 120 frames.
+> On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on
 > software rendering (win-lab, Mesa llvmpipe, no GPU): all 18 host controls match the declaration
 > and all 13 that take a value move the picture, which is 9 of the fleet gate's 9 checks. Software
-> rendering says nothing about a GPU or about speed.
+> rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -113,7 +115,8 @@ Then:
 6. **Show Bits on.** The received bitstream itself, one primary per coder.
 
 Every slider is declared to the host as 0 to 1 (Pixels/Sample is a real integer). The value each
-position stands for is given with each control below.
+position stands for is given with each control below. Resolume's own preset menu has six starting
+points as well: see *Presets in Resolume's preset menu*.
 
 ---
 
@@ -213,6 +216,13 @@ from one in a hundred thousand just above 0 to one in ten at 1. Default **0**. T
 an integer hash of the frame, line, sample and coder says, so they're fresh every frame and the
 same for the same frame. The harness counts them and finds the stated rate.
 
+Resolume draws each moment more than once, for its preview, its output and its thumbnails. From
+v0.1.1 every draw of a moment shows the same errors: the plugin reads Resolume's clock only to
+tell a second draw of a moment from a new frame. Before, each draw met fresh errors, so the preview
+and the output showed different streaks. If the clock stands still for more than eight draws,
+every draw counts as a new frame again, so the errors never freeze; in a host with no clock every
+draw is a frame, as before.
+
 | Slider | rate | what it looks like at the defaults |
 | --- | --- | --- |
 | 0 | none | a clean channel |
@@ -249,6 +259,51 @@ right: the picture is in there as runs against a fine checker.
 **Mix** — the coded picture against the untouched clip, 0 to 1; **1 by default**. Zero is the clip
 as it arrived. The output carries the clip's own alpha, and Show Bits goes through Mix too.
 
+On a keyed or transparent clip, the coder sees the transparent parts as black, so its dither, a
+smeared edge and a bit error's streak all run into them. From v0.1.1 the coded colour is held to
+each pixel's own opacity: nothing lands in a transparent area, a half-transparent pixel gets at most
+half its brightness, and Show Bits leaves the hole empty. Before, all of that reached the layer
+below as a faint glow. Opaque pixels are exactly what v0.1.0 made.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+presets for SW Slope. Slope has no Preset control of its own, so all six are Arena-only. Each sets
+every control but **Mix**, and all six use a **Run Length** of 3 bits:
+
+- **Channel Noise**: RGB at two pixels a sample, a 1/64 step adapting to 1/8, the default leak and
+  filter, and one received bit in a thousand flipped (Bit Errors 0.5). Three coders, each with its
+  own streaks.
+- **Bad Link**: the same, with one bit in a hundred flipped (Bit Errors 0.75) and a long leak
+  (Leak 0.2, 1,024 samples), so the streaks run far along the line before they fade.
+- **Slope Overload**: Luma at four pixels a sample, a small fixed step (Step Size 0.25, which is
+  1/128, and Adaptation Rate 0) and no errors. The step can't grow, so edges can't keep up: every
+  one is a long ramp, and flat areas hunt finely.
+- **Bare Staircase**: RGB at eight pixels a sample, the biggest step (Step Size 1, 1/16, adapting up
+  to about 1/4) and no reconstruction filter (Reconstruction 1). The raw stairs, every step
+  visible.
+- **Vertical Y+C**: scanned down the picture (Scan Vertical) in Y+C at three pixels a sample, with
+  faster adaptation (0.75), a short leak (Leak 0.6, 64 samples), a heavier filter (Reconstruction
+  0.5, 7 samples) and light errors (Bit Errors 0.25, one in ten thousand). Ramps fall down the
+  picture and colour edges lag behind brightness.
+- **Bit View**: Show Bits on, RGB at two pixels a sample, no errors. The bitstream itself, one
+  primary per coder.
+
+`presets/arena.json`, in the source, has the exact names and values; the groups above say what
+each value does. Some values in a preset are only there to make it complete: Max Step and Run
+Length do nothing at Adaptation Rate 0, Bit Errors at 0 means none, and Reconstruction at 1 means
+no filter.
+
+There's nothing to install. The first time Arena or Avenue loads Slope, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Slope/` (Avenue's own folders in Avenue) before
+Resolume reads that folder, so they're there on the first launch. Loaded anywhere but Resolume, it
+writes nothing. They leave **Mix** and Arena's own Opacity alone. Slope only replaces a preset it
+wrote and you haven't changed: edit one and yours stays, delete one and it stays gone. Delete the
+whole `SW Slope` folder to get them all back the next time Resolume starts, or set the environment
+variable `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
 ---
 
 ## How it works
@@ -264,10 +319,16 @@ Once a frame, three passes on the GPU, nothing on the CPU:
    so this is the serial coder, not a windowed approximation of it. Encoder, channel, decoder and
    reconstruction all run in this pass.
 3. **Display.** Each output pixel reads the decoder's guess (after its own bit) at its sample, or the
-   received bit, and puts it back on the picture.
+   received bit, and puts it back on the picture, held to the pixel's own opacity.
 
 Nothing carries from one frame to the next except a frame counter that seeds the bit errors, so a
-change of resolution can't lose anything and there's no clock.
+change of resolution can't lose anything. From v0.1.1 the plugin reads Resolume's clock, but only to
+move that counter once per moment rather than once per draw; nothing moves with time.
+
+The plugin also leaves Resolume's drawing state as it found it. From v0.1.1 it saves what it
+changes on the way in and puts it back on the way out, and turns off blending, scissor, depth test
+and culling for its own passes, so a host that leaves one of them on can't corrupt the coder's
+state. Before, it could leave textures and settings changed for whatever Resolume drew next.
 
 Why chunks rather than a window that restarts from a fixed state a few hundred samples back: the
 idle pattern on a flat field is a two-cycle, and *which phase* of it a given sample is on is a
@@ -291,9 +352,21 @@ after a warm-up, on a GPU shared with other work:
 
 The cost is the number of draws, one per 32 samples of the scan (120 at 4K horizontally at one
 pixel a sample, 30 at the default two), and each one is cheap. Vertical scan at 4K is 68. A coarser
-Pixels/Sample is proportionally cheaper; RGB and Y+C run three coders in the same draws. GPU memory
-is three RGBA32F buffers of samples × lines × coders, about 40 MB at 4K in RGB at one pixel a
-sample. Nothing was timed inside Resolume, and nothing was timed on Windows.
+Pixels/Sample is proportionally cheaper; RGB and Y+C run three coders in the same draws. Those
+are v0.1.0's figures, and v0.1.1 leaves them unchanged.
+
+GPU memory is five RGBA32F textures: one of samples × lines, and two pairs of samples × lines ×
+coders. In RGB at one pixel a sample they come to about 430 MB at 1080p and about 1.7 GB at 4K; at
+the defaults (Luma, two pixels a sample), about 83 MB and 330 MB.
+
+Up to v0.1.0, every change of Pixels/Sample, Channels or Scan reallocated all five, so sweeping
+Pixels/Sample stuttered: about 4 ms a change at 1080p in RGB and 19 ms at 4K. From v0.1.1 the
+buffers only grow: a change that fits in what's already there costs nothing extra, and once 300
+draws in a row have needed a quarter of the space or less, they shrink to fit, once. Toggling
+Pixels/Sample between 1 and 2 every frame in RGB took 3.0, 6.6 and 25.3 ms a frame at 720p, 1080p
+and 4K, and now takes 1.13, 2.21 and 6.35 ms.
+
+Nothing was timed inside Resolume, and nothing was timed on Windows.
 
 ---
 
@@ -323,6 +396,22 @@ at the blanking level. A coarser pitch or a smaller step makes it longer.
 **The colours went strange in Y+C.** Chroma is coded at half rate and held, so colour edges lag
 luma edges by a sample and a chroma bit error is a coloured streak. That's the mode.
 
+**The preview and the output show different streaks.** From v0.1.1 they shouldn't. Resolume draws
+the same moment again for the preview, the output and a thumbnail, and each of those used to get
+its own bit errors. If you still see it, it's a bug worth reporting, with the host and version.
+
+**A keyed clip glows over the layer below.** From v0.1.1 it shouldn't: the dither, smears and
+streaks the coder runs into a transparent area are held to that area's opacity, which is none.
+Before, they showed up as a faint light over whatever was underneath, and Show Bits filled the
+hole.
+
+**It stutters when you move Pixels/Sample, Channels or Scan.** From v0.1.1 it shouldn't. Each
+change used to reallocate the buffers (hundreds of megabytes in RGB at one pixel a sample); now
+they only grow, so a change back to a smaller setting costs nothing extra.
+
+**Resolume stalls for a moment when you add the effect.** From v0.1.1 it shouldn't: creating the
+effect used to start a shell command, a few milliseconds' work, and now takes microseconds.
+
 **SW Slope isn't in the effects browser.** Check the folder under Installing, and that Resolume
 was restarted.
 
@@ -335,21 +424,31 @@ Windows  %LOCALAPPDATA%\slope\logs\slope.YYYY-MM-DD.log
 ```
 
 It records the build that was loaded, the GL vendor, renderer and version at load, which pass
-failed to compile if one did, and a buffer that couldn't be allocated.
+failed to compile if one did, and a buffer that couldn't be allocated. From v0.1.1 the folder and
+the file are made when the plugin first sets up its graphics, not when Resolume creates it, and on
+macOS an apostrophe in your home folder's name no longer stops the log being written.
+
+Before v0.1.1, a host that left a pixel-upload buffer bound made every buffer allocation fail, so
+the effect failed every frame. From v0.1.1 the plugin sets its own drawing state for its passes and
+gives Resolume's back afterwards.
 
 ---
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS**, and on a Mac nothing has driven the controls in a
-  host. I haven't tested how the twelve controls read in the inspector there.
+- **In Resolume, only driven through Arena's REST API.** On macOS, v0.1.1 loads in Arena 7.29
+  and its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody
+  has watched it moving in Arena's window. I haven't tested how the twelve controls read in the
+  inspector there. The v0.1.1 fixes are proven by the harness, not in Resolume. v0.1.1 on
+  Windows: WINDOWS_PENDING.
 - **Lines are independent.** A real serial system carries its state through the blanking interval;
   here every line restarts from black with the minimum step. That's what lets the GPU run the
   lines side by side, and it's why the left (or top) margin is an edge.
 - **The leak rests at mid-grey**, so flat black and white cost the coder bits to hold, and with a
   short Leak they shimmer. See the Coder group.
 - **Y+C chroma is held between its samples**, not interpolated.
-- **No audio input, no presets** and no OpenFX version.
+- **No audio input, and no Preset control**: the six presets are only in Resolume's own menu.
+  No OpenFX version.
 - **Only ever run on an Apple M4 Max**, although the macOS build contains an Intel slice. On
   Windows, see the note at the top of this guide.
 - **There's a browser demo** at [slope-demo.stoatworks-labs.com](https://slope-demo.stoatworks-labs.com).

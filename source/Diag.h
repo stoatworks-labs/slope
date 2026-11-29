@@ -29,12 +29,19 @@
     buffer and two pairs of state buffers, samples wide and lines x coders
     tall, all RGBA32F, and the failure mode when the driver says no is a
     black frame with nothing to explain it. What goes in the log is the size
-    asked for: at 4K, RGB, one pixel a sample, the five come to about 530 MB.
+    asked for: at 4K, RGB, one pixel a sample, the five textures come to about
+    1.7 GB (each state pair is samples x 3 lines x two RGBA32F textures).
 */
 namespace slopefx::diag
 {
 
 /// Open the log file and record the plugin build, once per process.
+///
+/// Called from `InitGL`, NEVER from the constructor. It makes the log folder
+/// and writes a line, which is file-system work, and a constructor has to take
+/// microseconds: Arena 7.29 deinitialises one instance on another thread while
+/// it instantiates the next, and the SDK's prototype can be deleted mid
+/// `instantiateGL` if construction is slow. `sltest --construct` checks it.
 void init();
 
 void info( const std::string& message );

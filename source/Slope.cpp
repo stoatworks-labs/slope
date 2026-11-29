@@ -1,5 +1,7 @@
 #include "Slope.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
 #include "Model.h"
@@ -46,18 +48,164 @@ void setUint( GLuint program, const char* name, GLuint value )
 	//caller's ScopedShaderBinding.
 	glUniform1ui( glGetUniformLocation( program, name ), value );
 }
+
+/// Resolume draws each instant two or more times (preview, output,
+/// thumbnails) with SetTime repeating the same time: a draw whose host time
+/// moved by less than this (and not backwards) is the last instant again.
+/// More than kMaxRepeats in a row is a stopped clock, not a repeat, and every
+/// draw counts again so the bit errors never freeze. The fleet's numbers. The
+/// time is compared raw, in whatever unit the host sends: in Resolume's
+/// milliseconds the window is half a microsecond, and a repeat is exact.
+constexpr double kRepeatSeconds = 0.0005;
+constexpr int kMaxRepeats       = 8;
+
+/// Draws the buffers may stay over four times the size they need before they
+/// are refitted: long enough that a control swept back and forth reallocates
+/// once, short enough that a big setting tried and left gives its memory back.
+constexpr int kRefitDraws = 300;
+
+/// Texture units ProcessOpenGL binds: the display reads five.
+constexpr int kUnitsUsed = 5;
+
+/**
+	The host's GL state, taken on the way in and put back on the way out.
+
+	A plugin shares the host's context, and whatever it leaves changed is
+	changed for everything the host draws next. Every ffglex Scoped* binding
+	CLEARS to 0 on exit rather than restoring, and interleaved
+	activation/binding scopes are only right for two units: the display binds
+	five, so its exits unbound unit 0 four times and left the state buffers
+	bound on units 1 to 3. The program, the vertex array, the array buffer and
+	the active unit came back as 0 whatever the host had; the display left
+	the host's READ framebuffer replaced by its draw one; an allocating frame
+	left the clear colour at the buffers' transparent black.
+
+	For the duration it also turns off the four switches that would corrupt a
+	pass if a host left one on -- the coder's state buffers are overwritten
+	chunk by chunk, so blending would mix every value of the state (the
+	guess, the step, the history register) with what the buffer held, and a
+	scissor, a depth test or a cull could cut a pass short -- and unbinds any
+	pixel unpack or pack buffer, which would turn an allocation's null into
+	an offset into the host's buffer. With FFGL's default state all of it is
+	off already, and nothing changes. `sltest --glstate` is the check.
+*/
+class HostGLState
+{
+public:
+	HostGLState()
+	{
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer );
+		glGetIntegerv( GL_VIEWPORT, viewport );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
+		glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeUnit );
+		for( int unit = 0; unit < kUnitsUsed; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture[ unit ] );
+		}
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, clearColour );
+		blend   = glIsEnabled( GL_BLEND );
+		scissor = glIsEnabled( GL_SCISSOR_TEST );
+		depth   = glIsEnabled( GL_DEPTH_TEST );
+		cull    = glIsEnabled( GL_CULL_FACE );
+
+		glDisable( GL_BLEND );
+		glDisable( GL_SCISSOR_TEST );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_CULL_FACE );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		//Everything from here on -- including the texture an allocation binds
+		//while it sizes itself -- lands on a unit saved above, rather than on
+		//whichever unit the host happened to leave active.
+		glActiveTexture( GL_TEXTURE0 );
+	}
+
+	~HostGLState()
+	{
+		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
+		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, static_cast< GLuint >( packBuffer ) );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, static_cast< GLuint >( unpackBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		for( int unit = kUnitsUsed - 1; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( texture[ unit ] ) );
+		}
+		glActiveTexture( static_cast< GLenum >( activeUnit ) );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFramebuffer ) );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFramebuffer ) );
+		glViewport( viewport[ 0 ], viewport[ 1 ], viewport[ 2 ], viewport[ 3 ] );
+		glClearColor( clearColour[ 0 ], clearColour[ 1 ], clearColour[ 2 ], clearColour[ 3 ] );
+		setEnabled( GL_BLEND, blend );
+		setEnabled( GL_SCISSOR_TEST, scissor );
+		setEnabled( GL_DEPTH_TEST, depth );
+		setEnabled( GL_CULL_FACE, cull );
+	}
+
+	HostGLState( const HostGLState& )            = delete;
+	HostGLState& operator=( const HostGLState& ) = delete;
+
+	/// The host's viewport, as it was on the way in: what the display draws into.
+	GLint viewport[ 4 ] = {};
+
+private:
+	static void setEnabled( GLenum capability, GLboolean on )
+	{
+		if( on )
+			glEnable( capability );
+		else
+			glDisable( capability );
+	}
+
+	GLint drawFramebuffer       = 0;
+	GLint readFramebuffer       = 0;
+	GLint program               = 0;
+	GLint vertexArray           = 0;
+	GLint arrayBuffer           = 0;
+	GLint packBuffer            = 0;
+	GLint unpackBuffer          = 0;
+	GLint activeUnit            = GL_TEXTURE0;
+	GLint texture[ kUnitsUsed ] = {};
+	GLfloat clearColour[ 4 ]    = {};
+	GLboolean blend             = GL_FALSE;
+	GLboolean scissor           = GL_FALSE;
+	GLboolean depth             = GL_FALSE;
+	GLboolean cull              = GL_FALSE;
+};
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	slopefx::diag::init();
+	slopefx::diag::info( message );
+}
+} // namespace
+
 Slope::Slope()
 {
 	SetMinInputs( 1 );
 	SetMaxInputs( 1 );
 
-	//No clock: nothing here moves with time. The bit errors are seeded from
-	//a frame counter, which is what a channel does -- every transmitted
-	//frame meets fresh noise -- and is the same in the harness as in a host.
-	SetTimeSupported( false );
+	//Nothing here moves with time. The bit errors are seeded from a frame
+	//counter, which is what a channel does -- every transmitted frame meets
+	//fresh noise -- and is the same in the harness as in a host. The host's
+	//clock is asked for only so that the counter moves once per INSTANT:
+	//Resolume draws each instant two or more times at one SetTime, and every
+	//draw of it has to show the same bit errors.
+	SetTimeSupported( true );
 
 	//---------------------------------------------------------------------
 	// Defaults: a 1/64 step adapting up to 1/8, a syllabic filter that lets
@@ -129,13 +277,23 @@ Slope::Slope()
 	for( FFUInt32 i = PT_ABOUT_FIRST; i < PT_COUNT; ++i )
 		SetParamGroup( i, "About" );
 
+	//No diag::init() here: it makes the log folder and writes a line, and a
+	//constructor must take microseconds and touch no disk. InitGL opens the
+	//log. `sltest --construct` checks both.
 	FFGLLog::LogToHost( "Created Slope effect" );
-	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Slope::InitGL( const FFGLViewportStruct* vp )
 {
+	//Every exit, the early failures included, hands the host its state back.
+	const HostGLState host;
+
+	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -169,7 +327,9 @@ FFResult Slope::InitGL( const FFGLViewportStruct* vp )
 		return FF_FAIL;
 	}
 
-	frameIndex = 0;
+	frameIndex  = 0;
+	clockedLast = false;
+	repeatRun   = 0;
 	diag::info( "initialised" );
 	return CFFGLPlugin::InitGL( vp );
 }
@@ -184,14 +344,38 @@ FFResult Slope::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	if( picture.Width == 0 || picture.Height == 0 )
 		return FF_FAIL;
 
-	//The host's viewport, before anything of ours changes it:
-	//ScopedFBOBinding restores the framebuffer binding and only that.
-	GLint hostViewport[ 4 ] = { 0, 0, 0, 0 };
-	glGetIntegerv( GL_VIEWPORT, hostViewport );
+	//The host's state, before anything of ours changes it, handed back on
+	//every way out of here. Its viewport is the one the display draws into.
+	const HostGLState host;
+	const GLint* const hostViewport = host.viewport;
 
 	const int width  = static_cast< int >( picture.Width );
 	const int height = static_cast< int >( picture.Height );
-	const uint32_t seed = frameIndex++;
+
+	//---------------------------------------------------------------------
+	// The bit errors' seed: the frame counter, moved once per instant. A
+	// draw at the host time of the last counted one is that instant drawn
+	// again (Resolume's preview, output and thumbnails) and gets its seed,
+	// so all of them show the same errors; more than kMaxRepeats in a row is
+	// a stopped clock, and every draw counts again. With no host clock every
+	// draw is a frame.
+	//---------------------------------------------------------------------
+	bool repeat = false;
+	if( hostClock && clockedLast )
+	{
+		const double moved = clockTime - lastDrawTime;
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+			repeat = ++repeatRun <= kMaxRepeats;
+		else
+			repeatRun = 0;
+	}
+	if( !repeat )
+	{
+		lastSeed     = frameIndex++;
+		lastDrawTime = clockTime;
+		clockedLast  = hostClock;
+	}
+	const uint32_t seed = lastSeed;
 
 	//---------------------------------------------------------------------
 	// The settings, in physical units.
@@ -224,20 +408,51 @@ FFResult Slope::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	// Buffers. Every allocation happens here, before anything binds a
 	// texture: FFGLFBO::Initialise sizes its colour texture under a scoped
 	// binding, and every ffglex Scoped* binding CLEARS to 0 on exit.
+	//
+	// They are allocated to a capacity that only grows while it is in use,
+	// and every pass reads and writes by explicit texel within it: a change
+	// of Pixels/Sample, Channels or Scan -- or a smaller input -- draws into
+	// part of what is there. Reallocating to fit cost every change about
+	// 4 ms in RGB at 1080p and 19 ms at 4K (sltest --bench, the last column),
+	// so a swept Pixels/Sample stuttered. A capacity the need has stayed
+	// under a quarter of for kRefitDraws draws is refitted, once.
 	//---------------------------------------------------------------------
-	if( !this->samples.Ensure( samples, lines, GL_RGBA32F, PassBuffer::Sampling::Nearest ) || !states[ 0 ].Ensure( samples, rows )
-	    || !states[ 1 ].Ensure( samples, rows ) )
 	{
-		diag::error( "could not allocate the buffers: " + std::to_string( samples ) + " samples x " + std::to_string( rows ) + " rows" );
+		const bool fits = samples <= capSamples && lines <= capLines && rows <= capRows;
+		const bool slack = fits && 4.0 * samples * rows <= static_cast< double >( capSamples ) * capRows;
+		smallRun         = slack ? smallRun + 1 : 0;
+		if( !fits )
+		{
+			capSamples = std::max( capSamples, static_cast< GLsizei >( samples ) );
+			capLines   = std::max( capLines, static_cast< GLsizei >( lines ) );
+			capRows    = std::max( capRows, static_cast< GLsizei >( rows ) );
+		}
+		else if( smallRun > kRefitDraws )
+		{
+			capSamples = samples;
+			capLines   = lines;
+			capRows    = rows;
+			smallRun   = 0;
+		}
+	}
+	const bool allocated = !this->samples.IsValid() || static_cast< GLsizei >( this->samples.GetWidth() ) != capSamples
+	                       || static_cast< GLsizei >( this->samples.GetHeight() ) != capLines || states[ 0 ].Width() != capSamples
+	                       || states[ 0 ].Height() != capRows || states[ 1 ].Width() != capSamples || states[ 1 ].Height() != capRows;
+	if( !this->samples.Ensure( capSamples, capLines, GL_RGBA32F, PassBuffer::Sampling::Nearest ) || !states[ 0 ].Ensure( capSamples, capRows )
+	    || !states[ 1 ].Ensure( capSamples, capRows ) )
+	{
+		diag::error( "could not allocate the buffers: " + std::to_string( capSamples ) + " samples x " + std::to_string( capRows ) + " rows" );
+		capSamples = capLines = capRows = 0;
 		return FF_FAIL;
 	}
+	allocations += allocated ? 1 : 0;
 
 	//---------------------------------------------------------------------
 	// 1. The samples.
 	//---------------------------------------------------------------------
 	{
 		ScopedFBOBinding fbo( this->samples.GetGLID(), ScopedFBOBinding::RB_REVERT );
-		this->samples.ResizeViewPort();
+		glViewport( 0, 0, samples, lines );//the part of the capacity in use
 		ScopedShaderBinding shader( sampleShader.GetGLID() );
 		ScopedSamplerActivation sampler( 0 );
 		Scoped2DTextureBinding texture( picture.Handle );
@@ -350,6 +565,8 @@ FFResult Slope::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 //---------------------------------------------------------------------------
 FFResult Slope::DeInitGL()
 {
+	const HostGLState host;
+
 	sampleShader.FreeGLResources();
 	coderShader.FreeGLResources();
 	displayShader.FreeGLResources();
@@ -358,6 +575,16 @@ FFResult Slope::DeInitGL()
 	samples.Destroy();
 	states[ 0 ].Destroy();
 	states[ 1 ].Destroy();
+	capSamples = capLines = capRows = 0;
+	smallRun                         = 0;
+	return FF_SUCCESS;
+}
+
+//---------------------------------------------------------------------------
+FFResult Slope::SetTime( double time )
+{
+	clockTime = time;
+	hostClock = true;
 	return FF_SUCCESS;
 }
 

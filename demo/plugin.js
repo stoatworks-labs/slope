@@ -37,11 +37,14 @@
  *
  * ------------------------------------------------------- the frame counter
  *
- * The plugin keeps no clock (`SetTimeSupported( false )`); the only thing that
- * carries across frames is a counter that seeds the bit errors, incremented on
- * every render. The page does the same, with its own counter incremented on
- * every render call, so — as in a host — a re-render of the same picture meets
- * fresh noise. Pause holds the last frame; Step renders one more.
+ * The only thing that carries across frames is a counter that seeds the bit
+ * errors. The plugin reads the host's clock for one thing: to move that counter
+ * once per INSTANT, because Resolume draws each instant two or more times
+ * (preview, output, thumbnails) at one SetTime and every draw of it must show
+ * the same errors. The page draws each frame once, so its own counter moves on
+ * every render call, and — as in a host whose clock runs — a re-render of the
+ * same picture meets fresh noise. Pause holds the last frame; Step renders one
+ * more.
  *
  * ------------------------------------------------------- what is missing
  *
@@ -324,7 +327,14 @@ void main()
 		float gg = ( yy - 0.299 * rr - 0.114 * bb ) * 1.70357751277683;
 		rgb      = vec3( rr, gg, bb );
 	}
-	vec4 coded = vec4( clamp( rgb, 0.0, 1.0 ), x.a );
+	//An effect's picture is premultiplied, in and out, and what was coded is
+	//the premultiplied colour: the clip over black. A ramp, the idle
+	//pattern's hunt and a bit error's streak all reach into the transparent
+	//part of a keyed clip too, and the host composites colour over alpha 0 as
+	//light ADDED to the layer below. So the colour is kept a premultiplied
+	//one, 0 to alpha, Show Bits included; an opaque pixel is the decoder's
+	//output untouched.
+	vec4 coded = vec4( clamp( rgb, 0.0, clamp( x.a, 0.0, 1.0 ) ), x.a );
 
 	if( MixAmount >= 1.0 )
 	{
@@ -342,6 +352,10 @@ void main()
 /// Samples per chunk: one draw call per chunk, and each fragment re-runs at
 /// most this many steps. 32 measured best of 16, 32 and 64 (AGENTS.md).
 const K_CHUNK = 32;
+
+/// Draws the buffers may stay over four times the size they need before they
+/// are refitted (Slope.cpp's kRefitDraws).
+const K_REFIT_DRAWS = 300;
 
 const K_CHANNEL_NAMES = ['Luma', 'RGB', 'Y+C'];
 const K_SCAN_NAMES = ['Horizontal', 'Vertical'];
@@ -528,6 +542,9 @@ function createRenderer(gl, quad) {
   // The frame counter: seeds the bit errors, the only state across frames.
   let frameIndex = 0;
 
+  // The buffers' allocated size (Slope.cpp's capSamples, capLines, capRows).
+  const cap = { samples: 0, lines: 0, rows: 0, smallRun: 0 };
+
   // Harness-only hooks, at what the shipped plugin carries.
   const PERTURB = 0;
   const FORCED_LINE = -1;
@@ -571,11 +588,30 @@ function createRenderer(gl, quad) {
       const chunks = Math.floor((sampleCount + K_CHUNK - 1) / K_CHUNK);
 
       //------------------------------------------------------------------
-      // Buffers. Every allocation happens here, before anything binds.
+      // Buffers. Every allocation happens here, before anything binds. As
+      // in the plugin, to a capacity that only grows while it is in use, so
+      // a change of Pixels/Sample, Channels or Scan draws into part of what
+      // is there; refitted once the need has stayed under a quarter of it
+      // for K_REFIT_DRAWS draws.
       //------------------------------------------------------------------
-      samples.ensure(sampleCount, lines, gl.RGBA32F);
-      states[0].ensure(sampleCount, rows);
-      states[1].ensure(sampleCount, rows);
+      {
+        const fits = sampleCount <= cap.samples && lines <= cap.lines && rows <= cap.rows;
+        const slack = fits && 4 * sampleCount * rows <= cap.samples * cap.rows;
+        cap.smallRun = slack ? cap.smallRun + 1 : 0;
+        if (!fits) {
+          cap.samples = Math.max(cap.samples, sampleCount);
+          cap.lines = Math.max(cap.lines, lines);
+          cap.rows = Math.max(cap.rows, rows);
+        } else if (cap.smallRun > K_REFIT_DRAWS) {
+          cap.samples = sampleCount;
+          cap.lines = lines;
+          cap.rows = rows;
+          cap.smallRun = 0;
+        }
+      }
+      samples.ensure(cap.samples, cap.lines, gl.RGBA32F);
+      states[0].ensure(cap.samples, cap.rows);
+      states[1].ensure(cap.samples, cap.rows);
 
       gl.disable(gl.BLEND);
 
@@ -583,6 +619,7 @@ function createRenderer(gl, quad) {
       // 1. The samples.
       //------------------------------------------------------------------
       samples.bind();
+      gl.viewport(0, 0, sampleCount, lines); // the part of the capacity in use
       sampleShader.use();
       bindTexture(gl, 0, picture.texture);
       sampleShader.setSampler('InputTexture', 0);
@@ -789,7 +826,7 @@ const demo = mountDemo({
     'The scheduling is a PORT. Slope::ProcessOpenGL’s draw order — the sample pass, one coder draw per chunk of 32 samples with the viewport offset so gl_FragCoord.x is the sample index, ping-ponging between two state buffers, then the display — is followed here in JavaScript, and StateBuffer.cpp (one framebuffer, two RGBA32F attachments, cleared on allocation) is written out again in WebGL2. Controls.cpp’s laws are ported function for function. Nothing checks a port but a reader; sltest checks the C++ and has never heard of this page.',
     'Pixels/Sample is FF_TYPE_INTEGER in the plugin, 1 to 16, with a real range. The demo kit has no integer control, so it is a dropdown of the same sixteen values.',
     'The Max Step readout shows its law, 2^(-6 + 6v), alone; the coder takes the larger of that and Step Size, as the plugin does. Where Step Size is above it the number beside the slider is not the step in use.',
-    'The bit errors are seeded from a frame counter, as the plugin seeds them: incremented on every render, so a re-render of a paused frame — a parameter moved while paused — meets fresh noise, as it would in a host. The plugin has no clock and neither does this page’s coder.',
+    'The bit errors are seeded from a frame counter, as the plugin seeds them. The plugin moves its counter once per host instant (Resolume draws each instant two or more times, and every draw of one shows the same errors); this page draws each frame once, so its counter moves on every render, and a re-render of a paused frame — a parameter moved while paused — meets fresh noise, as it would in a host whose clock runs.',
     'The harness-only uniforms — Perturb, ForcedLine, ForcedSample, ForcedCoder — are set to what the shipped plugin sets them to, 0 and -1. The negative controls and the forced error that sltest drives through them are not on this page.',
     'There is no audio caveat on this page: Slope has no audio path. The About block is absent, as on every page in this suite.',
     'The plugin’s numerical proof — a step of height h climbing in exactly ⌈h/Δ⌉ samples, the idle pattern’s period and amplitude, the syllabic law, the leak fitted to 64 and 256 samples, every pixel against a serial double run with a tolerance of zero — is an offline harness in the repository. Nothing on this page measures anything.',

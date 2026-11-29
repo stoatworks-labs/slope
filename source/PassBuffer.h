@@ -10,11 +10,12 @@ namespace slopefx
     Four things on top of the SDK's FFGLFBO.
 
     **It reallocates only when it has to.** Ensure() is called every frame and
-    is a no-op in the overwhelming majority of them; it reallocates when the
-    host's picture changes size, the scan turns or Pixels/Sample moves. A
-    reallocation clears, which is safe here because nothing on the GPU
-    outlives a frame: every line's coder starts afresh each frame (see
-    `Slope.h`).
+    is a no-op in the overwhelming majority of them; it reallocates when it is
+    asked for a different size, and Slope asks only when its capacity grows
+    or is refitted (`Slope::ProcessOpenGL`), not on every change of the
+    picture's size, the scan or Pixels/Sample. A reallocation clears, which
+    is safe here because nothing on the GPU outlives a frame: every line's
+    coder starts afresh each frame (see `Slope.h`).
 
     **It actually frees its colour texture.** `ffglex::FFGLFBO::Release()`
     deletes the framebuffer and the depth renderbuffer, then tests

@@ -39,10 +39,30 @@
 #                   --errors    bits flipped at the stated rate, freshly each
 #                               frame
 #                   --negative  every one of those FAILS on a perturbed coder
+#   host          what Resolume does to a plugin that no physics check sees:
+#                   --construct the constructor takes microseconds and
+#                               touches no disk; InitGL opens the log, even
+#                               in a folder with a quote in its name
+#                   --repeats   an instant drawn 2x or 3x (Resolume draws 2+)
+#                               is byte-identical to drawn once, in seconds
+#                               and in milliseconds; a stopped clock still
+#                               meets fresh bit errors
+#                   --alpha     premultiplied in and out: a key's hole stays
+#                               empty, no colour above alpha, an opaque pixel
+#                               is the picture over black
+#                   --realloc   a Pixels/Sample, Channels or Scan change
+#                               allocates only when it needs more room, and
+#                               the picture is a fresh instance's
+#                   --glstate   the host's GL state handed back as found
+#                               (26 items, after InitGL, six frames and
+#                               DeInitGL), and a busy host's picture is a
+#                               quiet one's
 #   pipe          the fleet's --pipe contract: whole frames only, a cue naming
 #                 no control refused, and exit 1 -- not a silent 0, not a
 #                 SIGPIPE 141 -- on a failed render or a closed stdout, the
-#                 last proved with `| head -c 1`.
+#                 last proved with `| head -c 1`; and every frame drawn three
+#                 times at one host time (--repeat 3, as Resolume does) is the
+#                 same stream as drawn once, in seconds and in --ms.
 #   sweep         does every control change the picture.
 #   bench         the render cost, for the record. Not pass/fail.
 #   registration  does the bundle contain a plugin at all -- a file-scope
@@ -141,6 +161,23 @@ for size in 320x180 1280x720; do
 done
 
 #---------------------------------------------------------------------------
+# What a host does that the physics never sees.
+#---------------------------------------------------------------------------
+step "host"
+# --construct on its own: the log opens once per process, so a Slope built
+# earlier in the same run would already have paid for it.
+for args in "--construct" "--repeats --size 320x180" "--repeats --size 1280x720" "--alpha --size 320x180" "--alpha --size 1280x720" \
+            "--realloc --size 320x180" "--realloc --size 1280x720" "--glstate --size 320x180" "--glstate --size 1280x720"; do
+	# shellcheck disable=SC2086
+	if out=$("$SLTEST" $args 2>&1); then
+		pass "sltest $args: $( printf '%s\n' "$out" | grep -v '^$' | grep -v 'checks,' | tail -1 | sed 's/^ *//' )"
+	else
+		fail "sltest $args"
+		printf '%s\n' "$out" | sed 's/^/      /'
+	fi
+done
+
+#---------------------------------------------------------------------------
 # --pipe, in the fleet's frame format.
 #---------------------------------------------------------------------------
 step "pipe"
@@ -189,7 +226,25 @@ if [ "$status" -eq 1 ]; then
 else
 	fail "a closed stdout gave exit $status, not 1"
 fi
-rm -f "$raw" "$many" "$cues"
+# Resolume draws every instant two or more times at one SetTime. With bit
+# errors on, every frame drawn three times must be the stream drawn once, byte
+# for byte -- in seconds and in milliseconds, Resolume's unit. Up to 0.1.0 the
+# errors' seed moved on every draw and the two streams differed.
+noisy=$( mktemp ); once=$( mktemp ); thrice=$( mktemp )
+head -c $(( frame * 6 )) /dev/urandom > "$noisy"
+for clock in "" "--ms"; do
+	# shellcheck disable=SC2086
+	"$SLTEST" --pipe --size 64x36 --set "Bit Errors=0.5" $clock < "$noisy" > "$once" 2>/dev/null
+	# shellcheck disable=SC2086
+	"$SLTEST" --pipe --size 64x36 --set "Bit Errors=0.5" --repeat 3 $clock < "$noisy" > "$thrice" 2>/dev/null
+	label="seconds"; [ -n "$clock" ] && label="milliseconds"
+	if [ -s "$once" ] && cmp -s "$once" "$thrice"; then
+		pass "6 frames drawn 3x at one host time ($label) are the stream drawn once, byte for byte"
+	else
+		fail "6 frames drawn 3x at one host time ($label) differ from drawn once in $( cmp -l "$once" "$thrice" 2>/dev/null | wc -l | tr -d ' ' ) bytes"
+	fi
+done
+rm -f "$raw" "$many" "$cues" "$noisy" "$once" "$thrice"
 
 step "sweep"
 if out=$(python3 tools/sweep.py --binary "$SLTEST" 2>/dev/null); then
@@ -263,6 +318,22 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

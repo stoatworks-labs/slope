@@ -33,6 +33,11 @@
 	execution; the display puts the decoded signal back onto the picture.
 	Nothing carries across frames but a frame counter for the bit errors'
 	seed, so a resize cannot lose anything. See AGENTS.md.
+
+	**The host's clock is read for one thing:** to tell a repeated draw of
+	an instant from a new frame. Resolume draws each instant two or more
+	times (preview, output, thumbnails) at one SetTime; the counter moves
+	once per instant, so every draw of an instant shows the same bit errors.
 */
 class Slope : public CFFGLPlugin
 {
@@ -43,6 +48,10 @@ public:
 	FFResult InitGL( const FFGLViewportStruct* vp ) override;
 	FFResult ProcessOpenGL( ProcessOpenGLStruct* pGL ) override;
 	FFResult DeInitGL() override;
+
+	/// The host's time, in whatever unit it sends: read only as a difference,
+	/// to tell a repeated draw from a new frame.
+	FFResult SetTime( double time ) override;
 
 	FFResult SetFloatParameter( unsigned int index, float value ) override;
 	float GetFloatParameter( unsigned int index ) override;
@@ -73,10 +82,26 @@ public:
 		forcedCoder  = coder;
 	}
 
-	/// The frame counter the next ProcessOpenGL will seed the bit errors with.
+	/// The frame counter the next ProcessOpenGL will seed the bit errors with
+	/// if it is a new frame (a repeated draw reuses the last seed).
 	uint32_t FrameIndexForTest() const
 	{
 		return frameIndex;
+	}
+
+	/// How many times ProcessOpenGL has (re)allocated a buffer, and the
+	/// state buffers' allocated size.
+	int AllocationsForTest() const
+	{
+		return allocations;
+	}
+	int StateCapacityWidthForTest() const
+	{
+		return states[ 0 ].Width();
+	}
+	int StateCapacityHeightForTest() const
+	{
+		return states[ 0 ].Height();
 	}
 
 	/// Everything the operator can reach, in the order Resolume shows them.
@@ -120,6 +145,25 @@ private:
 	slopefx::StateBuffer states[ 2 ];///< samples x ( lines x coders ), ping-ponged per chunk
 
 	uint32_t frameIndex = 0;///< seeds the bit errors; the only state across frames
+
+	//The repeat guard (fleet fact 1): a draw at the host time of the last
+	//counted one is the same instant drawn again, and reuses its seed.
+	bool hostClock      = false;///< SetTime has been called
+	double clockTime    = 0.0;  ///< the last SetTime, raw
+	bool clockedLast    = false;///< the last counted draw had a host time to compare with
+	double lastDrawTime = 0.0;  ///< host time of the last counted draw
+	int repeatRun       = 0;    ///< repeats in a row; past kMaxRepeats the clock has stopped
+	uint32_t lastSeed   = 0;
+
+	//The buffers' allocated size, which only grows while it is in use: a
+	//Pixels/Sample, Channels or Scan change, or a smaller input, draws into
+	//part of what is there rather than reallocating (fleet fact 8). Refitted
+	//once the need has stayed under a quarter of it for kRefitDraws draws.
+	GLsizei capSamples = 0;///< samples along the scan
+	GLsizei capLines   = 0;///< the sample buffer's lines
+	GLsizei capRows    = 0;///< the state buffers' rows, lines x coders
+	int smallRun       = 0;
+	int allocations    = 0;
 
 	int perturb      = 0;
 	int forcedLine   = -1;

@@ -1,0 +1,108 @@
+{
+  "SW Slope": {
+    "kind": "effect",
+    "uid": "SL01",
+    "keep": [
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Channel Noise",
+        "params": {
+          "Step Size": 0.5,
+          "Max Step": 0.5,
+          "Adaptation Rate": 0.5,
+          "Leak": 0.4,
+          "Pixels/Sample": 2,
+          "Scan": "Horizontal",
+          "Channels": "RGB",
+          "Bit Errors": 0.5,
+          "Reconstruction": 0.75,
+          "Show Bits": false,
+          "Run Length": "3 bits"
+        }
+      },
+      {
+        "name": "Bad Link",
+        "params": {
+          "Step Size": 0.5,
+          "Max Step": 0.5,
+          "Adaptation Rate": 0.5,
+          "Leak": 0.2,
+          "Pixels/Sample": 2,
+          "Scan": "Horizontal",
+          "Channels": "RGB",
+          "Bit Errors": 0.75,
+          "Reconstruction": 0.75,
+          "Show Bits": false,
+          "Run Length": "3 bits"
+        }
+      },
+      {
+        "name": "Slope Overload",
+        "params": {
+          "Step Size": 0.25,
+          "Max Step": 0.5,
+          "Adaptation Rate": 0.0,
+          "Leak": 0.4,
+          "Pixels/Sample": 4,
+          "Scan": "Horizontal",
+          "Channels": "Luma",
+          "Bit Errors": 0.0,
+          "Reconstruction": 0.75,
+          "Show Bits": false,
+          "Run Length": "3 bits"
+        }
+      },
+      {
+        "name": "Bare Staircase",
+        "params": {
+          "Step Size": 1.0,
+          "Max Step": 0.667,
+          "Adaptation Rate": 0.5,
+          "Leak": 0.4,
+          "Pixels/Sample": 8,
+          "Scan": "Horizontal",
+          "Channels": "RGB",
+          "Bit Errors": 0.0,
+          "Reconstruction": 1.0,
+          "Show Bits": false,
+          "Run Length": "3 bits"
+        }
+      },
+      {
+        "name": "Vertical Y+C",
+        "params": {
+          "Step Size": 0.5,
+          "Max Step": 0.5,
+          "Adaptation Rate": 0.75,
+          "Leak": 0.6,
+          "Pixels/Sample": 3,
+          "Scan": "Vertical",
+          "Channels": "Y+C",
+          "Bit Errors": 0.25,
+          "Reconstruction": 0.5,
+          "Show Bits": false,
+          "Run Length": "3 bits"
+        }
+      },
+      {
+        "name": "Bit View",
+        "params": {
+          "Step Size": 0.5,
+          "Max Step": 0.5,
+          "Adaptation Rate": 0.5,
+          "Leak": 0.4,
+          "Pixels/Sample": 2,
+          "Scan": "Horizontal",
+          "Channels": "RGB",
+          "Bit Errors": 0.0,
+          "Reconstruction": 0.75,
+          "Show Bits": true,
+          "Run Length": "3 bits"
+        }
+      }
+    ]
+  }
+}

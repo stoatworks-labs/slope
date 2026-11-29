@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Vertical Y+C" uniqueId="SL01" className="SW Slope">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Slope" type="DryWetEffect" uniqueTypeId="SL01" uniqueId="9277071248910" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Slope" type="FFGLEffect" uniqueTypeId="SL01" uniqueId="4236772451587" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamRange name="Step Size" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Max Step" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Adaptation Rate" T="DOUBLE" default="0.5" value="0.75">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Run Length" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Leak" T="DOUBLE" default="0.4000000059604645" value="0.6">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Pixels/Sample" T="DOUBLE" default="2" value="3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Scan" T="FLOAT" default="0" value="1" storeChoices="0"/>
+        <ParamChoice name="Channels" T="FLOAT" default="0" value="2" storeChoices="0"/>
+        <ParamRange name="Bit Errors" T="DOUBLE" default="0" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Reconstruction" T="DOUBLE" default="0.75" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <Param name="Show Bits" T="BOOL" default="0" value="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="SL01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

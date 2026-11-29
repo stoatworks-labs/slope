@@ -239,7 +239,9 @@ void main()
 // difference is carried through uncoded; RGB shows the three decoded
 // signals; Y+C rebuilds RGB from Y, Cb and Cr. Show Bits draws the received
 // bitstream instead, one primary per coder. Mix 1 returns early so that the
-// coded picture is never a mix's rounding of itself.
+// coded picture is never a mix's rounding of itself. Premultiplied in and
+// out: the coded colour is held to the pixel's coverage, so nothing the coder
+// smears, hunts or streaks lands in a key's hole as added light.
 //---------------------------------------------------------------------------
 const char* const kDisplay = R"(#version 410 core
 
@@ -317,7 +319,14 @@ void main()
 		float gg = ( yy - 0.299 * rr - 0.114 * bb ) * 1.70357751277683;
 		rgb      = vec3( rr, gg, bb );
 	}
-	vec4 coded = vec4( clamp( rgb, 0.0, 1.0 ), x.a );
+	//An effect's picture is premultiplied, in and out, and what was coded is
+	//the premultiplied colour: the clip over black. A ramp, the idle
+	//pattern's hunt and a bit error's streak all reach into the transparent
+	//part of a keyed clip too, and the host composites colour over alpha 0 as
+	//light ADDED to the layer below. So the colour is kept a premultiplied
+	//one, 0 to alpha, Show Bits included; an opaque pixel is the decoder's
+	//output untouched.
+	vec4 coded = vec4( clamp( rgb, 0.0, clamp( x.a, 0.0, 1.0 ) ), x.a );
 
 	if( MixAmount >= 1.0 )
 	{

@@ -12,7 +12,7 @@
 > presets are listed, recalled exactly and drawn there as stills on a test picture, never
 > watched moving. On a Mac it's also loaded by [oxbow](https://github.com/stoatworks-labs/oxbow),
 > which is a real FFGL host, just not Resolume. On Windows v0.1.0 ran in Arena 7.27.1 on
-> software rendering; v0.1.1 on Windows: WINDOWS_PENDING. See [Status](#status).
+> software rendering; v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. See [Status](#status).
 
 A one-bit delta modulator run along the scan line, as an FFGL effect for
 [Resolume](https://resolume.com) Arena and Avenue. It's the voice codec from military radios
@@ -204,7 +204,7 @@ macOS 26.4.1), on a fresh universal build, at **320×180 and 1280×720**:
 | `--glstate` | from v0.1.1: a host state far from FFGL's default (its own framebuffers, program, vertex array, buffers and textures, blending, scissor, depth test and culling on, and in one run pixel pack and unpack buffers bound) comes back unchanged, all 26 items, after InitGL, six frames and DeInitGL, with no GL error, and **0** values of the picture differ from a clean context's. Under v0.1.0 8 to 10 of the 26 items changed a frame, 208,742 of 230,400 values were off, it returned FF_FAIL with pixel buffers bound, and it left GL error 0x0502 |
 | Arena presets | from v0.1.1: the preset XML compiled in is what `presets/arena.json` says (the preset kit's `build . --check`) |
 | the bundle | universal (`x86_64 arm64`), exports `plugMain`, ad-hoc signs; `oxbow` reports `SW Slope` / `SL01` / `effect` and renders 120 frames through `plugMain` |
-| Windows, in Arena | v0.1.0: a CI build of this source loads from Extra Effects in Resolume Arena 7.27.1 on win-lab (Mesa llvmpipe, no GPU), registers as `SW Slope` / `SL01` / effect, all 18 host controls match the declaration, it renders, all 13 valued controls move the picture and Arena's log stays clean: 9 of the fleet gate's 9 checks. v0.1.1 on Windows: WINDOWS_PENDING. |
+| Windows, in Arena | v0.1.0: a CI build of this source loads from Extra Effects in Resolume Arena 7.27.1 on win-lab (Mesa llvmpipe, no GPU), registers as `SW Slope` / `SL01` / effect, all 18 host controls match the declaration, it renders, all 13 valued controls move the picture and Arena's log stays clean: 9 of the fleet gate's 9 checks. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. |
 
 In all, v0.1.1's `verify.sh` passes 50 checks, against v0.1.0's 38: the new host
 step's nine, two new pipe lines and the Arena presets step.

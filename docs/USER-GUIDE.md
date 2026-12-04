@@ -34,7 +34,7 @@ thousand flipped. Every streak is one wrong bit, fading on the integrator's leak
 > On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on
 > software rendering (win-lab, Mesa llvmpipe, no GPU): all 18 host controls match the declaration
 > and all 13 that take a value move the picture, which is 9 of the fleet gate's 9 checks. Software
-> rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+> rendering says nothing about a GPU or about speed. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -440,7 +440,7 @@ gives Resolume's back afterwards.
   and its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody
   has watched it moving in Arena's window. I haven't tested how the twelve controls read in the
   inspector there. The v0.1.1 fixes are proven by the harness, not in Resolume. v0.1.1 on
-  Windows: WINDOWS_PENDING.
+  Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **Lines are independent.** A real serial system carries its state through the blanking interval;
   here every line restarts from black with the minimum step. That's what lets the GPU run the
   lines side by side, and it's why the left (or top) margin is an edge.

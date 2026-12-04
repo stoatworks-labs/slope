@@ -22,7 +22,7 @@ to; tinsel for `PassBuffer` and the trap list; graticule for the notes.
 Released at **v0.1.0** on 2026-09-24. **v0.1.1** adds six Arena-native presets (below)
 and the fixes under "Resolume's habits, found for v0.1.1" in the traps. On macOS
 Resolume has only driven it through its REST API (the presets); v0.1.1 on Windows:
-WINDOWS_PENDING.
+Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 ---
 
@@ -554,7 +554,7 @@ passes against v0.1.0's 38, the new "host" step's nine, two new pipe lines and t
   measured offline against the real plugin class in a headless CGL context, plus an
   `oxbow` load. On Windows v0.1.0's CI build passed the fleet's Arena gate, 9 of 9, in
   Arena 7.27.1 on win-lab (llvmpipe, no GPU; README, Status). v0.1.1 on Windows:
-  WINDOWS_PENDING.
+  Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The defaults are judged from three renders of the card**, not from a show. The
   left margin's climb from blanking is visible by design; whether an operator wants
   it is untested.

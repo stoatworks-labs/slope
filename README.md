@@ -41,15 +41,15 @@ than a screen recording, and the clips are Resolume's bundled demo media.*
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/slope/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/slope/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`slope-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/slope/releases/download/v0.1.0/slope-0.1.0-macos-universal.dmg) | 201 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`slope-macos-universal.zip`](https://github.com/stoatworks-labs/slope/releases/latest/download/slope-macos-universal.zip) | 164 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`slope-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/slope/releases/download/v0.1.1/slope-0.1.1-macos-universal.dmg) | 248 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`slope-macos-universal.zip`](https://github.com/stoatworks-labs/slope/releases/latest/download/slope-macos-universal.zip) | 203 KB |
 
 </details>
 
@@ -58,8 +58,8 @@ than a screen recording, and the clips are Resolume's bundled demo media.*
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`slope-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/slope/releases/download/v0.1.0/slope-0.1.0-windows-x86_64-setup.exe) | 216 KB |
-| x64 · .zip archive | [`slope-windows-x86_64.zip`](https://github.com/stoatworks-labs/slope/releases/latest/download/slope-windows-x86_64.zip) | 109 KB |
+| x64 · .exe installer | [`slope-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/slope/releases/download/v0.1.1/slope-0.1.1-windows-x86_64-setup.exe) | 262 KB |
+| x64 · .zip archive | [`slope-windows-x86_64.zip`](https://github.com/stoatworks-labs/slope/releases/latest/download/slope-windows-x86_64.zip) | 135 KB |
 
 </details>
 
